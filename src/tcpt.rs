@@ -37,6 +37,11 @@ impl TcptProxy {
             .await
             .ok_or_else(|| anyhow::anyhow!("upstream closed unexpectedly"))??;
 
+        anyhow::ensure!(
+            upstream_data.as_ref() != b"\0\0\0\x01\0\0\0\x04\0\0\0\x01",
+            "ESP proxying is not implemented yet"
+        );
+
         hs_downstream.send(upstream_data).await?;
 
         let downstream_data = hs_downstream
