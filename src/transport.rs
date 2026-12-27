@@ -1,7 +1,7 @@
 use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
-use isakmp::transport::IsakmpTransport;
+use ipsec_ike::{Result, transport::IsakmpTransport};
 use tokio::sync::Mutex;
 
 type BoxedTransport<M> = Box<dyn IsakmpTransport<M> + Send + Sync>;
@@ -25,15 +25,15 @@ impl<M> Clone for SharedTransport<M> {
 
 #[async_trait]
 impl<M: Send + Sync> IsakmpTransport<M> for SharedTransport<M> {
-    async fn send(&mut self, message: &M) -> anyhow::Result<()> {
+    async fn send(&mut self, message: &M) -> Result<()> {
         self.0.lock().await.send(message).await
     }
 
-    async fn receive(&mut self, timeout: Duration) -> anyhow::Result<M> {
+    async fn receive(&mut self, timeout: Duration) -> Result<M> {
         self.0.lock().await.receive(timeout).await
     }
 
-    async fn send_receive(&mut self, message: &M, timeout: Duration) -> anyhow::Result<M>
+    async fn send_receive(&mut self, message: &M, timeout: Duration) -> Result<M>
     where
         M: Sync,
     {

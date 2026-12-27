@@ -2,17 +2,18 @@ use std::{net::Ipv4Addr, sync::Arc, time::Duration};
 
 use anyhow::Context;
 use bytes::{BufMut, Bytes, BytesMut};
-use isakmp::ikev1::message::Ikev1Message;
-use isakmp::ikev1::model::{
+use ipsec_ike::ikev1::message::Ikev1Message;
+use ipsec_ike::ikev1::model::{
     AttributesPayloadType, CertificateType, EspAttributeType, EspAuthAlgorithm, EspProposal, ExchangeType,
     IdentityRequest, IdentityType, IsakmpFlags, NotifyMessageType, PayloadType, ProtocolId, TransformId,
 };
-use isakmp::ikev1::payload::{AttributesPayload, CertificatePayload, IdentificationPayload, Payload};
-use isakmp::{
+use ipsec_ike::ikev1::payload::{AttributesPayload, CertificatePayload, IdentificationPayload, Payload};
+use ipsec_ike::{
     certs::{ClientCertificate, Pkcs8Certificate},
+    crypto::SignatureScheme,
     ikev1::{service::Ikev1Service, session::Ikev1Session},
     message::IsakmpMessageCodec,
-    model::Identity,
+    model::{Identity, IkeCertificateValidation},
     payload::{BasicPayload, PayloadLike},
     session::{IsakmpSession, SessionType},
     transport::IsakmpTransport,
@@ -49,6 +50,7 @@ impl QuickModeState {
             transform_id: self.transform_id,
             auth_alg: self.auth_alg,
             key_len: self.key_len,
+            peer_initiated: false,
         }
     }
 }
@@ -145,7 +147,7 @@ impl Ikev1SessionHandler {
 
         self.upstream_session.init_from_sa(proposal)?;
 
-        self.upstream_codec.encode(&response)
+        Ok(self.upstream_codec.encode(&response)?)
     }
 
     // Quick Mode message 1: HASH(1), SA, Ni [, KE] [, IDci, IDcr]
@@ -251,7 +253,7 @@ impl Ikev1SessionHandler {
 
         debug!("<<< Upstream ESP SA response: {:#?}", msg);
 
-        self.upstream_codec.encode(&msg)
+        Ok(self.upstream_codec.encode(&msg)?)
     }
 
     // Quick Mode message 3: HASH(3)
@@ -305,7 +307,7 @@ impl Ikev1SessionHandler {
         debug!("<<< Upstream KE request: {:#?}", message);
 
         self.downstream_service
-            .do_key_exchange(Ipv4Addr::UNSPECIFIED, Ipv4Addr::UNSPECIFIED)
+            .exchange_keys(Ipv4Addr::UNSPECIFIED, Ipv4Addr::UNSPECIFIED)
             .await?;
 
         let public_key_r = message
@@ -347,11 +349,13 @@ impl Ikev1SessionHandler {
 
         let request = IdentityRequest {
             auth_blob: String::from_utf8_lossy(&data).into_owned(),
-            internal_ca_fingerprints: vec![],
             with_mfa: !self.params.no_mfa,
+            certificate_validation: IkeCertificateValidation::None,
+            server_name: None,
+            server_ip: None,
         };
 
-        let (response, message_id) = self.downstream_service.do_identity_protection(request).await?;
+        let (response, message_id) = self.downstream_service.exchange_identities(request).await?;
 
         let mut result = Vec::new();
 
@@ -466,7 +470,7 @@ impl Ikev1SessionHandler {
             payloads,
         };
 
-        self.upstream_codec.encode(&msg)
+        Ok(self.upstream_codec.encode(&msg)?)
     }
 
     fn build_id_response(&mut self) -> anyhow::Result<Bytes> {
@@ -482,7 +486,7 @@ impl Ikev1SessionHandler {
 
         let data = id_payload.to_bytes();
         let hash = self.upstream_session.hash_id_r(&data)?;
-        let signature = cert.sign(&hash)?;
+        let signature = cert.sign(SignatureScheme::RsaPkcs1Raw, &hash)?;
 
         let mut payloads = vec![Payload::Identification(id_payload)];
         for c in cert.certs() {
@@ -506,7 +510,7 @@ impl Ikev1SessionHandler {
             payloads,
         };
 
-        self.upstream_codec.encode(&msg)
+        Ok(self.upstream_codec.encode(&msg)?)
     }
 
     fn build_attrs_response(&mut self, attributes: AttributesPayload, message_id: u32) -> anyhow::Result<Bytes> {
@@ -525,7 +529,7 @@ impl Ikev1SessionHandler {
 
         debug!("<<< Upstream ATTR response: {:#?}", msg);
 
-        self.upstream_codec.encode(&msg)
+        Ok(self.upstream_codec.encode(&msg)?)
     }
 
     fn make_hash_from_payloads(&self, message_id: u32, payloads: &[&Payload]) -> anyhow::Result<Payload> {
@@ -560,7 +564,7 @@ fn quick_mode_hash(session: &Ikev1Session, prefix: &[&[u8]], payloads: &[Payload
         .copied()
         .chain(std::iter::once(data.as_ref()))
         .collect::<Vec<_>>();
-    session.prf(&session.session_keys().skeyid_a, &input)
+    Ok(session.prf(&session.session_keys().skeyid_a, &input)?)
 }
 
 fn verify_hash(name: &str, received: &[u8], computed: &[u8]) {

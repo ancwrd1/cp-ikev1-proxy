@@ -3,6 +3,7 @@ pub mod https;
 pub mod ikev1;
 pub mod params;
 pub mod proxy;
+pub mod rfc1751;
 pub mod sexpr;
 pub mod tcpt;
 pub mod transport;

@@ -6,10 +6,7 @@ use http_body_util::{BodyExt, Full};
 use httparse::Status;
 use hyper::client::conn::http1::SendRequest;
 use hyper_util::rt::TokioIo;
-use isakmp::{
-    certs::{ClientCertificate, Pkcs8Certificate},
-    rfc1751::key_to_english,
-};
+use ipsec_ike::certs::{ClientCertificate, Pkcs8Certificate};
 use native_tls::{Identity, TlsAcceptor, TlsConnector};
 use tokio::{
     io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader},
@@ -20,6 +17,7 @@ use tracing::{debug, warn};
 use crate::{
     assets::{KEYSTORE, KEYSTORE_PASSWORD},
     params::ProxyParams,
+    rfc1751::key_to_english,
     sexpr::SExpression,
     util::snx_encrypt,
 };

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use futures_util::{SinkExt, stream::StreamExt};
-use isakmp::{
+use ipsec_ike::{
     ikev1::{codec::Ikev1Codec, service::Ikev1Service, session::Ikev1Session},
     model::Identity,
     session::SessionType,
